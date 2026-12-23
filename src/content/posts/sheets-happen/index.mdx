@@ -1,0 +1,368 @@
+---
+title: Sheets happen
+description:
+  Although CSS Hooks has made inline styles a sensible default for component
+  styling, some use cases genuinely still require authoring a stylesheet. A few
+  generic rules can solve these while keeping more styling decisions in the
+  component implementation where they belong.
+image_src: assets/images/cover.webp
+image_alt: A brass circle stencil beside three cards dotted in different colors
+published: 2027-01-05T12:00:00.000Z
+tags:
+  - CSS
+  - TypeScript
+---
+
+I’ve made the case for inline styles in my previous articles
+[From CSS madness to CSS Hooks](/posts/css-madness-to-hooks) and
+[The perils of the cascade](/posts/cascade-perils). Most of the time, with CSS
+Hooks, you don’t need to write stylesheet rules at all. But sometimes, for
+certain CSS features, you really do.
+
+Perhaps the most prominent example of this is `@keyframes`: It has no inline
+style representation, and it’s beyond the scope of CSS Hooks, whose focus is on
+conditional styling. Indeed, `@keyframes` rules must go in a stylesheet.
+Fortunately, the stylesheet doesn’t have to know when the animation runs, how
+long it takes, or even which presentational property it animates.
+
+Instead, the component implementation should control those decisions for the
+same reason it might own a `&:hover` color: This makes it easy to understand or
+change the presentation without tracking down CSS rules in a separate
+stylesheet.
+
+I aim to apply this principle whenever authoring a stylesheet: Define the rule
+once, make it reusable, and let each component fill in the details that make it
+concrete. This keeps the stylesheet small and maintainable instead of allowing
+it to grow in response to each and every new use case.
+
+## Where the rules live
+
+CSS Hooks promotes the convention of `css.ts`, a single module that exports the
+stylesheet, utilities, and conditions used for conditional styling throughout
+the application:
+
+```typescript
+import { createHooks, mergeStyles } from "@css-hooks/react";
+
+export const { styleSheet, on, and, or, not } = createHooks(
+  "&:hover",
+  "&:focus",
+  "@media (prefers-color-scheme: dark)",
+  // ...
+);
+
+export { mergeStyles };
+
+export const intent = or("&:hover", "&:focus");
+export const darkIntent = and("@media (prefers-color-scheme: dark)", intent);
+```
+
+I recently published [Sheetcode](https://github.com/nsaunders/sheetcode), which
+fits this model naturally. Sheetcode is a tiny library consisting of a single
+`createStyleSheet` function that turns a typed CSS object into a plain CSS
+string. Authoring the CSS rules in TypeScript means easy access to TypeScript
+values—like bindings for class, animation, or custom property names.
+
+The `css.ts` module already exports a `styleSheet` function that provides the
+plumbing for CSS Hooks. A wrapper function can provide additional CSS:
+
+```typescript
+import { createHooks } from "@css-hooks/react";
+import { createStyleSheet } from "sheetcode";
+
+const mainStyleSheet = () =>
+  createStyleSheet({
+    body: {
+      margin: 0,
+    },
+  });
+
+const { styleSheet: hooksStyleSheet } = createHooks(/* ... */);
+
+export const styleSheet = () => mainStyleSheet() + hooksStyleSheet();
+```
+
+Outside of `css.ts`, nothing has changed: The `App` component (or equivalent)
+continues to render the `styleSheet()` value in a `style` element:
+
+```tsx
+<style dangerouslySetInnerHTML={{ __html: styleSheet() }} />
+```
+
+## Two for one
+
+Consider the use case of making a list item bullet red. A typical solution might
+look something like this:
+
+```css
+.list-item-emphasis::marker {
+  color: red;
+}
+```
+
+That works for a red bullet. But what happens when another component needs a
+blue one? It could have its own class and a nearly identical rule, just to apply
+`blue` instead of `red`:
+
+```css
+.list-item-info::marker {
+  color: blue;
+}
+```
+
+{/* prettier-ignore */}
+<>
+  Fortunately, that isn’t necessary. Pseudo-elements like `::marker` inherit
+  custom properties. That means each component can set
+  <nobr>`--marker-color`</nobr> on its list item element while a single shared
+  rule applies that value to the marker’s `color` property.
+</>
+
+```css
+::marker {
+  color: var(--marker-color);
+}
+```
+
+Here’s how a production-ready implementation looks in `css.ts`:
+
+```typescript
+import "react";
+
+import { createHooks, mergeStyles } from "@css-hooks/react";
+import { createStyleSheet } from "sheetcode";
+
+export const markerColor = "--marker-color";
+
+// Extend React's `CSSProperties` type with custom properties:
+declare module "react" {
+  interface CSSProperties {
+    [markerColor]?: string;
+  }
+}
+
+const mainStyleSheet = () =>
+  createStyleSheet({
+    "::marker": {
+      color: `var(${markerColor})`,
+    },
+  });
+
+const { styleSheet: hooksStyleSheet, on } = createHooks("&:hover");
+
+export const styleSheet = () => mainStyleSheet() + hooksStyleSheet();
+
+export { mergeStyles, on };
+```
+
+A `Task` component can use the `markerColor` property binding to set its list
+item's bullet color based on status:
+
+```tsx
+import { markerColor } from "./css.ts";
+
+function Task({ done, title }: { done: boolean; title: string }) {
+  return (
+    <li style={{ [markerColor]: done ? "seagreen" : "darkorange" }}>
+      {title} — {done ? "Done" : "Pending"}
+    </li>
+  );
+}
+```
+
+A list item isn’t the only type of HTML element with a `::marker`
+pseudo-element: For example, a disclosure summary element has one as well. That
+means the rule created for the `Task` component can be reused directly in a
+`FaqItem` component to change the disclosure triangle color on hover:
+
+```tsx
+import { markerColor, mergeStyles, on } from "./css.ts";
+
+function FaqItem({ question, answer }: { question: string; answer: string }) {
+  return (
+    <details>
+      <summary
+        style={mergeStyles(
+          {
+            [markerColor]: "silver",
+          },
+          on("&:hover", {
+            [markerColor]: "royalblue",
+          }),
+        )}>
+        {question}
+      </summary>
+      <p>{answer}</p>
+    </details>
+  );
+}
+```
+
+Two distinct use cases—one generic `::marker` rule supports both of them. The
+stylesheet doesn’t need to know anything about task status, hover state, or
+color choices.
+
+## Making progress
+
+If you’ve built a single-page app, you’ve built a spinner, probably with a
+`@keyframes` rule that looked something like this:
+
+```css
+@keyframes spin {
+  from {
+    rotate: 0turn;
+  }
+  to {
+    rotate: 1turn;
+  }
+}
+```
+
+Suppose that when the spinner disappears, a confirmation message fades in. How
+would that fade-in be implemented? Typically, it would be another `@keyframes`
+rule:
+
+```css
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+```
+
+Instead, a single `@keyframes` rule can power both animations:
+
+```css
+@keyframes run-progress {
+  from {
+    --progress: 0;
+  }
+  to {
+    --progress: 1;
+  }
+}
+```
+
+With that in place, an inline style can consume the <nobr>`--progress`</nobr>
+variable and turn it into a concrete animation, e.g.
+`animation: run-progress 1s; rotate: calc(var(--progress) * 1turn)`.
+
+Here's the production-ready implementation:
+
+```typescript
+import { createHooks, mergeStyles } from "@css-hooks/react";
+import { createStyleSheet } from "sheetcode";
+
+export const progress = "--progress";
+export const runProgress = "run-progress";
+
+const mainStyleSheet = () =>
+  createStyleSheet({
+    [`@property ${progress}`]: {
+      syntax: '"<number>"',
+      inherits: false,
+      initialValue: 1,
+    },
+    [`@keyframes ${runProgress}`]: {
+      from: {
+        [progress]: 0,
+      },
+      to: {
+        [progress]: 1,
+      },
+    },
+  });
+
+const { styleSheet: hooksStyleSheet, on } = createHooks(
+  "&:hover",
+  "@media (prefers-reduced-motion: no-preference)",
+);
+
+export const styleSheet = () => mainStyleSheet() + hooksStyleSheet();
+
+export { mergeStyles, on };
+```
+
+A couple of important notes:
+
+1. The `@property` rule tells the browser that `--progress` is a number. Without
+   it, the animation would switch from `0` to `1` without ever passing through
+   `0.5`.
+2. The initial value is `1` so that an element is already in its finished state
+   when not animated.
+
+Now a `SavingIndicator` component can use the `progress` and `runProgress`
+bindings to rotate its spinner:
+
+```tsx
+import { mergeStyles, on, progress, runProgress } from "./css.ts";
+
+function SavingIndicator() {
+  return (
+    <p role="status">
+      <span
+        aria-hidden="true"
+        style={mergeStyles(
+          {
+            display: "inline-block",
+            width: "1lh",
+            aspectRatio: 1,
+            borderTop: "2px solid #000",
+            borderRadius: "50%",
+            rotate: `calc(var(${progress}) * 1turn)`,
+          },
+          on("@media (prefers-reduced-motion: no-preference)", {
+            animation: `${runProgress} 5s linear infinite`,
+          }),
+        )}
+      />{" "}
+      Saving…
+    </p>
+  );
+}
+```
+
+Once the save finishes, a `SaveMessage` component can reuse the generic progress
+animation for opacity:
+
+```tsx
+import { mergeStyles, on, progress, runProgress } from "./css.ts";
+
+function SaveMessage() {
+  return (
+    <p
+      style={mergeStyles(
+        {
+          opacity: `var(${progress})`,
+        },
+        on("@media (prefers-reduced-motion: no-preference)", {
+          animation: `${runProgress} 180ms ease-out`,
+        }),
+      )}>
+      Changes saved.
+    </p>
+  );
+}
+```
+
+As with the `::marker` pseudo-element example, a single stylesheet rule supports
+a range of use cases. A single `@keyframes` rule is likely all you need for
+simple animations.
+
+## What belongs in the stylesheet?
+
+Adding Sheetcode to your `css.ts` makes it easy to create stylesheet rules. For
+maximum CSS and component style maintainability, use this power sparingly:
+Create high-leverage rules that are useful beyond the use case at hand.
+
+The key is asking which parts of the rule actually need to go in the stylesheet.
+For pseudo-element styling, those are the selector and the property—but not the
+value. For animations, the `@keyframes` rule can control progress while the
+component decides what to animate, when, and how.
+
+Keeping more of the styling logic inside the component implementation pays off
+the next time the design changes. If you need to change the color of a list item
+bullet, the value is right there in the `Task` JSX—no need for stylesheet coordination.
