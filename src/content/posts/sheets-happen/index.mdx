@@ -13,6 +13,8 @@ tags:
   - TypeScript
 ---
 
+import { MarkerDemo, SaveDemo } from "./demos.tsx";
+
 I’ve made the case for inline styles in my previous articles
 [From CSS madness to CSS Hooks](/posts/css-madness-to-hooks) and
 [The perils of the cascade](/posts/cascade-perils). Most of the time, with CSS
@@ -161,11 +163,9 @@ item's bullet color based on status:
 ```tsx
 import { markerColor } from "./css.ts";
 
-function Task({ done, title }: { done: boolean; title: string }) {
+export function Task({ done, title }: { done: boolean; title: string }) {
   return (
-    <li style={{ [markerColor]: done ? "seagreen" : "darkorange" }}>
-      {title} — {done ? "Done" : "Pending"}
-    </li>
+    <li style={{ [markerColor]: done ? "seagreen" : "darkorange" }}>{title}</li>
   );
 }
 ```
@@ -173,14 +173,15 @@ function Task({ done, title }: { done: boolean; title: string }) {
 A list item isn’t the only type of HTML element with a `::marker`
 pseudo-element: For example, a disclosure summary element has one as well. That
 means the rule created for the `Task` component can be reused directly in a
-`FaqItem` component to change the disclosure triangle color on hover:
+`TaskGroup` component to change the disclosure triangle color on hover:
 
 ```tsx
 import { markerColor, mergeStyles, on } from "./css.ts";
+import { Task } from "./task.tsx";
 
-function FaqItem({ question, answer }: { question: string; answer: string }) {
+function TaskGroup({ done, tasks }: { done: boolean; tasks: string[] }) {
   return (
-    <details>
+    <details open={!done}>
       <summary
         style={mergeStyles(
           {
@@ -190,13 +191,23 @@ function FaqItem({ question, answer }: { question: string; answer: string }) {
             [markerColor]: "royalblue",
           }),
         )}>
-        {question}
+        {done ? "Completed tasks" : "Pending tasks"}
       </summary>
-      <p>{answer}</p>
+      <ul>
+        {tasks.map(title => (
+          <Task key={title} title={title} done={done} />
+        ))}
+      </ul>
     </details>
   );
 }
 ```
+
+The following example shows both of these marker types. Notice how the
+disclosure triangle changes color on hover and how the list item bullet color
+reflects the task status:
+
+<MarkerDemo />
 
 Two distinct use cases—one generic `::marker` rule supports both of them. The
 stylesheet doesn’t need to know anything about task status, hover state, or
@@ -264,7 +275,7 @@ const mainStyleSheet = () =>
     [`@property ${progress}`]: {
       syntax: '"<number>"',
       inherits: false,
-      initialValue: 1,
+      "initial-value": 1,
     },
     [`@keyframes ${runProgress}`]: {
       from: {
@@ -315,7 +326,7 @@ function SavingIndicator() {
             rotate: `calc(var(${progress}) * 1turn)`,
           },
           on("@media (prefers-reduced-motion: no-preference)", {
-            animation: `${runProgress} 5s linear infinite`,
+            animation: `${runProgress} 1s linear infinite`,
           }),
         )}
       />{" "}
@@ -339,7 +350,7 @@ function SaveMessage() {
           opacity: `var(${progress})`,
         },
         on("@media (prefers-reduced-motion: no-preference)", {
-          animation: `${runProgress} 180ms ease-out`,
+          animation: `${runProgress} 400ms ease-out`,
         }),
       )}>
       Changes saved.
@@ -347,6 +358,11 @@ function SaveMessage() {
   );
 }
 ```
+
+Here’s a working example. Click **Save** to see two animations share the same
+`@keyframes` rule:
+
+<SaveDemo />
 
 As with the `::marker` pseudo-element example, a single stylesheet rule supports
 a range of use cases. A single `@keyframes` rule is likely all you need for
