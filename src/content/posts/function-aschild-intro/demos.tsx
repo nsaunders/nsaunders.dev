@@ -4,8 +4,23 @@ import { cloneElement, useState } from "react";
 import { darkMode, mergeStyles, on } from "../../../css.ts";
 import { black, blue, gray, pink, white } from "../../../design/colors.ts";
 
-const demoBlue = `light-dark(${blue(55)}, ${blue(30)})`;
-const demoPink = `light-dark(${pink(55)}, ${pink(30)})`;
+const demoColor =
+  (color: typeof blue) =>
+  <Property extends keyof CSSProperties>(
+    property: Property,
+    transformValue: (color: string) => string = x => x,
+  ) =>
+    mergeStyles(
+      {
+        [property]: transformValue(color(55)),
+      },
+      on(darkMode, {
+        [property]: transformValue(color(30)),
+      }),
+    ) as { [P in Property]: string };
+
+const demoBlue = demoColor(blue);
+const demoPink = demoColor(pink);
 
 function Demo({
   children,
@@ -42,20 +57,23 @@ function Demo({
   );
 }
 
-function borderStyle(color: string): CSSProperties {
-  return {
-    border: `2px solid ${color}`,
-    boxSizing: "border-box",
-    display: "inline-block",
-    padding: "8px 12px",
-  };
+function borderStyle(color: typeof demoBlue): CSSProperties {
+  return mergeStyles(
+    {
+      borderWidth: 2,
+      borderStyle: "solid",
+      boxSizing: "border-box",
+      display: "inline-block",
+      padding: "8px 12px",
+    },
+    color("borderColor"),
+  );
 }
 
-function shadowStyle(color: string): CSSProperties {
+function shadowStyle(color: typeof demoBlue): CSSProperties {
   return mergeStyles(
     {
       background: white,
-      boxShadow: `4px 4px 0 ${color}`,
       color: black,
       display: "inline-block",
       marginRight: 4,
@@ -66,6 +84,7 @@ function shadowStyle(color: string): CSSProperties {
       background: black,
       color: white,
     }),
+    color("boxShadow", x => `4px 4px 0 ${x}`),
   );
 }
 
